@@ -100,6 +100,23 @@ describe('DataGrid on the server', () => {
     expect(html).toContain('gf-pagination');
   });
 
+  it('draws pinned rows and the total row around the others', () => {
+    const totals: ColDef<Fruit>[] = [
+      { field: 'name' },
+      { field: 'price', aggFunc: 'sum', valueFormatter: (p) => `$${p.value.toFixed(2)}` },
+      { field: 'organic', cellDataType: 'boolean' },
+    ];
+    const pinned = [{ id: 9, name: 'Damson', price: 2, organic: true }];
+    const html = renderToString(<DataGrid columnDefs={totals} rowData={fruit} pinnedTopRows={pinned} totalRow />);
+
+    const order = ['Damson', 'Apple', 'Cherry', 'Total', '$7.70'].map((text) => html.indexOf(text));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(order[0]).toBeGreaterThan(-1);
+    // The header, the pinned row, three rows and the total.
+    expect(html).toContain('aria-rowcount="6"');
+    for (let i = 1; i <= 6; i++) expect(html.split(`aria-rowindex="${i}"`)).toHaveLength(2);
+  });
+
   it('counts the header as one row, however many levels of column groups it has', () => {
     const html = renderToString(
       <DataGrid

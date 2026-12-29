@@ -137,6 +137,16 @@ describe('columns', () => {
   });
 });
 
+describe('partial column state', () => {
+  it('keeps what a patch leaves undefined, and the default minimum width', () => {
+    const store = makeStore({ columnDefs: [{ field: 'name', width: 200, pinned: 'left' }] });
+    store.applyColumnState([{ colId: 'name', width: undefined, pinned: undefined, hide: false }]);
+    expect(store.getColumnState()).toEqual([{ colId: 'name', width: 200, flex: null, hide: false, pinned: 'left' }]);
+    store.applyColumnState([{ colId: 'name', width: 5, pinned: null }]);
+    expect(store.getColumnState()).toEqual([{ colId: 'name', width: 48, flex: null, hide: false, pinned: null }]);
+  });
+});
+
 describe('row selection', () => {
   it('selects one row at a time in single mode', () => {
     const store = makeStore({ rowSelection: 'single' });

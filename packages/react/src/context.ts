@@ -12,9 +12,12 @@ import {
 import type { DetailRendererProps, GridDensity, GridTheme } from './types';
 
 export interface PopoverRequest {
-  kind: 'menu' | 'filter';
+  /** A column's menu or filter, or the menu of a cell. */
+  kind: 'menu' | 'filter' | 'cell';
   colId: string;
   anchor: HTMLElement;
+  /** Where in the window the popover opens, when that is not under its anchor. */
+  point?: { x: number; y: number };
 }
 
 export interface GridContextValue {

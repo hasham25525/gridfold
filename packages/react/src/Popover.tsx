@@ -5,6 +5,8 @@ import { cx, useGrid, useIsomorphicLayoutEffect } from './context';
 interface PopoverProps {
   /** The element the popover hangs from. */
   anchor: HTMLElement;
+  /** Opens the popover at this place in the window. It then closes on a scroll, which would move it off its cell. */
+  point?: { x: number; y: number };
   onClose: () => void;
   label: string;
   role?: 'dialog' | 'menu';
@@ -39,7 +41,7 @@ function customProperties(style: CSSProperties | undefined): CSSProperties | und
  * A floating panel anchored to an element. It is portalled to the body so that no scrolling or
  * clipping ancestor of the grid can cut it off, and closes on Escape or a press outside it.
  */
-export function Popover({ anchor, onClose, label, role = 'dialog', className, children }: PopoverProps) {
+export function Popover({ anchor, point, onClose, label, role = 'dialog', className, children }: PopoverProps) {
   const grid = useGrid();
   const ref = useRef<HTMLDivElement>(null);
   const [placement, setPlacement] = useState<Placement | null>(null);
@@ -57,7 +59,9 @@ export function Popover({ anchor, onClose, label, role = 'dialog', className, ch
       onClose();
       return;
     }
-    const a = anchor.getBoundingClientRect();
+    const a = point
+      ? { left: point.x, top: point.y, bottom: point.y }
+      : anchor.getBoundingClientRect();
     const width = el.offsetWidth;
     const height = el.scrollHeight;
     const viewportWidth = document.documentElement.clientWidth;
@@ -77,7 +81,7 @@ export function Popover({ anchor, onClose, label, role = 'dialog', className, ch
         ? current
         : next
     );
-  }, [anchor, onClose]);
+  }, [anchor, point, onClose]);
 
   // Content can change size while open, so the position is checked after every render.
   useIsomorphicLayoutEffect(() => {
@@ -87,7 +91,7 @@ export function Popover({ anchor, onClose, label, role = 'dialog', className, ch
   useEffect(() => {
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node;
-      if (ref.current?.contains(target) || anchor.contains(target)) return;
+      if (ref.current?.contains(target) || (!point && anchor.contains(target))) return;
       onClose();
     };
     const onKeyDown = (event: KeyboardEvent) => {
@@ -100,17 +104,21 @@ export function Popover({ anchor, onClose, label, role = 'dialog', className, ch
         : (anchor.querySelector<HTMLElement>("button, input, [tabindex]") ?? anchor);
       target.focus({ preventScroll: true });
     };
+    const onScroll = (event: Event) => {
+      if (!point) place();
+      else if (!ref.current?.contains(event.target as Node)) onClose();
+    };
     document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true);
+    window.addEventListener('scroll', onScroll, true);
     return () => {
       document.removeEventListener('pointerdown', onPointerDown, true);
       document.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('scroll', onScroll, true);
     };
-  }, [anchor, onClose, place]);
+  }, [anchor, point, onClose, place]);
 
   // Focus moves in once the panel has a position: until then it is hidden, and a hidden
   // element cannot take focus.

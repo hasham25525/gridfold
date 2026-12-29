@@ -14,6 +14,11 @@ export interface LocaleText {
   unpin: string;
   autoSizeColumn: string;
   autoSizeAllColumns: string;
+  /** The menu item that opens the box for an exact width, and the title over that box. */
+  setColumnWidth: string;
+  /** The name of the box an exact width is typed in. */
+  columnWidth: string;
+  apply: string;
   groupBy: string;
   ungroupBy: string;
   hideColumn: string;
@@ -62,9 +67,21 @@ export interface LocaleText {
   selectAllResults: string;
   blanks: string;
   noValues: string;
-  moreValues: string;
   selectedCount: string;
   allValues: string;
+
+  // menu of a cell
+  cellMenu: string;
+  cut: string;
+  copy: string;
+  paste: string;
+  /** Shown when the browser does not let the menu read the clipboard. `{keys}` is the shortcut to use. */
+  pasteBlocked: string;
+  exportCsv: string;
+  exportSelectedCsv: string;
+
+  /** Names the row of totals. */
+  total: string;
 
   // groups
   group: string;
@@ -113,6 +130,9 @@ export const defaultLocaleText: LocaleText = {
   unpin: 'Unpin',
   autoSizeColumn: 'Autosize this column',
   autoSizeAllColumns: 'Autosize all columns',
+  setColumnWidth: 'Set width',
+  columnWidth: 'Width in pixels',
+  apply: 'Apply',
   groupBy: 'Group by {column}',
   ungroupBy: 'Ungroup by {column}',
   hideColumn: 'Hide column',
@@ -155,9 +175,18 @@ export const defaultLocaleText: LocaleText = {
   selectAllResults: 'Select all results',
   blanks: '(Blanks)',
   noValues: 'No values',
-  moreValues: '{count} more. Search to narrow the list.',
   selectedCount: '{count} selected',
   allValues: 'All',
+
+  cellMenu: 'Cell menu',
+  cut: 'Cut',
+  copy: 'Copy',
+  paste: 'Paste',
+  pasteBlocked: 'The browser did not allow this. Press {keys} to paste.',
+  exportCsv: 'Download as CSV',
+  exportSelectedCsv: 'Download selected rows as CSV',
+
+  total: 'Total',
 
   group: 'Group',
   groupBarEmpty: 'Group rows from a column menu',

@@ -5,6 +5,10 @@ same version. Before 1.0, a minor version (0.x) may change the API.
 
 ## Unreleased
 
+- Documentation: the website is now a documentation site, with a guide for each feature, live examples
+  that show the code they run, a reference of every option, method and type, and search. The demo moved
+  to `/demo/`.
+- Every member of the exported types has a one-line description, which editors show on hover.
 - A fill handle: with `fillHandle`, drag the corner of the selected cells to copy their values over the
   cells above, below or beside them. Ctrl+D fills down from the keyboard, Escape gives up a drag, and one
   undo takes the whole fill back. In code: `fillRangeTo` and `fillDown`.
@@ -12,6 +16,19 @@ same version. Before 1.0, a minor version (0.x) may change the API.
 - Fixed: dragging a selection past the bottom or right edge stopped growing over a scrollbar.
 - Fixed: scrolling while dragging was slow on slow computers and too fast on fast screens.
 - Fixed: grey and accent-coloured text was hard to read on selected cells in the dark theme.
+- `totalRow` adds a row of totals that stays in place at the bottom.
+- `pinnedTopRows` and `pinnedBottomRows` keep rows in place while the others scroll.
+- `contextMenu` opens a menu on a right-click on a cell: cut, copy, paste and CSV export.
+- The fill handle carries on numbers and dates in even steps; hold Ctrl to copy them. In code:
+  `fillRangeTo(row, column, { series: true })`.
+- Ctrl+R fills to the right, and Shift with Ctrl+D or Ctrl+R fills up or to the left. In code: `fillSelection`.
+- The value-list filter shows every value, however many, and ticking one no longer reads all the rows again.
+  The text `moreValues` is gone from `localeText`.
+- A column can be set to an exact width from its menu, so it no longer needs a mouse.
+- Groups are ordered by the `comparator` of the column they are grouped by.
+- The number filter box reads ranges with thousands separators, such as `1,000..2,000`.
+- `setSelectedIds` keeps one row when `rowSelection` is `'single'`.
+- `applyColumnState` leaves a property alone when it is `undefined`, and respects the default minimum width.
 
 ## 0.1.0 (2026-12-29)
 

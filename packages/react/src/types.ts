@@ -26,9 +26,13 @@ export interface CellEditorProps<TData = any, TValue = any> extends CellParams<T
 }
 
 export interface DetailRendererProps<TData = any> {
+  /** Data of the row the detail belongs to. */
   data: TData;
+  /** That row. */
   node: RowNode<TData>;
+  /** The grid's API. */
   api: GridApi<TData>;
+  /** The `context` given to the grid. */
   context: any;
 }
 
@@ -49,20 +53,33 @@ export interface ColGroupDef<TData = any> extends Omit<CoreColGroupDef<TData>, '
   children: (ColDef<TData> | ColGroupDef<TData>)[];
 }
 
+/** The colour theme. `'auto'` follows the setting of the system. */
 export type GridTheme = 'light' | 'dark' | 'auto';
+/** How tall the rows and the header are. */
 export type GridDensity = 'compact' | 'standard' | 'comfortable';
 
 export interface DataGridProps<TData = any>
   extends Omit<GridOptions<TData>, 'columnDefs' | 'defaultColDef' | 'columnTypes' | 'autoGroupColumnDef'> {
+  /* data and columns */
+  /** The columns, or groups of columns under a shared header. */
   columnDefs: (ColDef<TData> | ColGroupDef<TData>)[];
+  /** Merged into every column definition. */
   defaultColDef?: ColDef<TData>;
+  /** Named partial definitions, used through `ColDef.type`. */
   columnTypes?: Record<string, ColDef<TData>>;
+
+  /* grouping */
+  /** Merged into the column that shows the groups. */
   autoGroupColumnDef?: ColDef<TData>;
 
+  /* master/detail */
   /** Draws the detail row of a master row, when `masterDetail` is on. */
   detailRenderer?: ComponentType<DetailRendererProps<TData>>;
 
+  /* appearance */
+  /** Class added to the grid, and to its menus and filter panels. */
   className?: string;
+  /** Inline styles of the grid. */
   style?: CSSProperties;
   /** 'auto' follows the system setting. Default 'light'. */
   theme?: GridTheme;
@@ -72,10 +89,16 @@ export interface DataGridProps<TData = any>
   autoHeight?: boolean;
   /** Shows row counts and the totals of the selected cells under the grid. */
   statusBar?: boolean;
+
+  /* loading */
   /** Shown in place of the built-in message while `loading` is true. */
   loadingOverlay?: ReactNode;
   /** Shown in place of the built-in message when there are no rows. */
   noRowsOverlay?: ReactNode;
+
+  /* accessibility */
+  /** Names the grid for assistive technology. */
   'aria-label'?: string;
+  /** Id of the element that names the grid. */
   'aria-labelledby'?: string;
 }

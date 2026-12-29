@@ -11,7 +11,9 @@ import {
   type GridTheme,
   type RowNode,
 } from '@gridfold/react';
+import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { setScheme, useDocsTheme } from '../site/scheme';
 import {
   formatDay,
   formatPercent,
@@ -157,6 +159,8 @@ const COLUMNS: (ColDef<Person> | ColGroupDef<Person>)[] = [
         headerName: 'Joined',
         width: 140,
         cellDataType: 'date',
+        // Thousands of different days, to show that a long list of values stays quick.
+        filter: 'set',
         enableRowGroup: false,
         valueFormatter: (p) => formatDay(p.value),
       },
@@ -268,11 +272,16 @@ export function Demo() {
   const [search, setSearch] = useState('');
   const [quickFilter, setQuickFilter] = useState('');
   const [groupBy, setGroupBy] = useState('');
-  const [theme, setTheme] = useState<GridTheme>('light');
+  // Light or dark is one choice for the whole site, kept by the switch in the header too.
+  const theme = useDocsTheme();
+  const setTheme = (value: GridTheme) => setScheme(value === 'auto' ? null : value);
   const [density, setDensity] = useState<GridDensity>('standard');
   const [paged, setPaged] = useState(false);
+  const [pinned, setPinned] = useState(false);
 
-  const rowData = useMemo(() => makePeople(rowCount), [rowCount]);
+  const people = useMemo(() => makePeople(rowCount), [rowCount]);
+  const pinnedPeople = useMemo(() => (pinned ? people.slice(0, 2) : null), [people, pinned]);
+  const rowData = useMemo(() => (pinned ? people.slice(2) : people), [people, pinned]);
 
   // Searching 100,000 rows on every keystroke would lag behind the typing, so wait for a pause.
   useEffect(() => {
@@ -285,13 +294,14 @@ export function Demo() {
     : [...GROUP_CHOICES, { value: groupBy, label: 'Your own choice' }];
 
   return (
-    <div className="demo" data-theme={theme}>
+    <div className="demo">
       <aside className="rail">
         <header className="intro">
           <h1>GridFold</h1>
           <p>
             An open-source data grid for React and Next.js. The {formatWhole(rowCount)} people in this grid are sorted,
-            filtered and grouped in your browser.
+            filtered and grouped in your browser. The <Link href="/">documentation</Link> shows how to put it in your
+            own app.
           </p>
         </header>
 
@@ -307,6 +317,10 @@ export function Demo() {
               back.
             </li>
             <li>Click a Salary and drag the small square in its corner down, to copy it into the cells below.</li>
+            <li>
+              Type 1 and 2 into two Bonus cells, one under the other, select both and drag the square down: it counts on.
+            </li>
+            <li>Right-click a cell to copy, paste or download.</li>
             <li>Open a person with the arrow beside their name to see their projects.</li>
             <li>
               Filter under any header. Under Salary, try <kbd>&gt;90000</kbd> or <kbd>50000..60000</kbd>.
@@ -333,6 +347,10 @@ export function Demo() {
             <input type="checkbox" checked={paged} onChange={(e) => setPaged(e.target.checked)} />
             <span>Split the rows into pages</span>
           </label>
+          <label className="check">
+            <input type="checkbox" checked={pinned} onChange={(e) => setPinned(e.target.checked)} />
+            <span>Keep the first two people in place</span>
+          </label>
         </section>
 
         <p className="colophon">
@@ -342,7 +360,7 @@ export function Demo() {
         </p>
       </aside>
 
-      <main className="work">
+      <main id="content" className="work" tabIndex={-1}>
         <div className="toolbar">
           <label className="field field-grow">
             <span>Search every column</span>
@@ -396,6 +414,9 @@ export function Demo() {
             rowSelection={SELECTION}
             cellSelection
             fillHandle
+            contextMenu
+            totalRow
+            pinnedTopRows={pinnedPeople}
             showGroupBar
             statusBar
             masterDetail

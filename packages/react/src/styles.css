@@ -588,6 +588,26 @@ button.gf-header-label {
   --gf-row-bg: var(--gf-detail-bg);
 }
 
+/* Rows that stay in place while the others scroll under them. */
+.gf-pinned-rows {
+  position: sticky;
+  z-index: 3;
+}
+
+.gf-pinned-rows-top {
+  box-shadow: 0 1px 0 var(--gf-header-rule);
+}
+
+.gf-pinned-rows-bottom {
+  box-shadow: 0 -1px 0 var(--gf-header-rule);
+}
+
+.gf-row.gf-row-total,
+.gf-row.gf-row-total:hover {
+  --gf-row-bg: var(--gf-group-bg);
+  font-weight: 600;
+}
+
 .gf-cell {
   position: absolute;
   top: 0;
@@ -1044,6 +1064,18 @@ button.gf-header-label {
   color: var(--gf-muted);
 }
 
+.gf-menu-keys {
+  flex: none;
+  margin-left: 16px;
+  color: var(--gf-muted);
+  font-size: var(--gf-small-font-size);
+}
+
+.gf-menu-note {
+  max-width: 240px;
+  padding-left: 34px;
+}
+
 .gf-menu-separator {
   height: 1px;
   margin: 4px 0;
@@ -1057,6 +1089,7 @@ button.gf-header-label {
 }
 
 .gf-column-chooser,
+.gf-width-form,
 .gf-filter-panel {
   display: flex;
   flex-direction: column;
@@ -1075,6 +1108,16 @@ button.gf-header-label {
 
 .gf-chooser-title {
   font-weight: 600;
+}
+
+.gf-width-row {
+  display: flex;
+  gap: 8px;
+}
+
+.gf-width-row > .gf-input {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .gf-search {
@@ -1140,6 +1183,17 @@ button.gf-header-label {
   max-height: 232px;
   margin: 0 -4px;
   overflow: auto;
+}
+
+.gf-value-list {
+  position: relative;
+  flex: none;
+}
+
+.gf-value-list > .gf-check-row {
+  position: absolute;
+  left: 0;
+  right: 0;
 }
 
 .gf-check-row {

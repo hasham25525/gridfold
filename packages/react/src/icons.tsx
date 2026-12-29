@@ -122,3 +122,31 @@ export const SearchIcon = (p: IconProps) => (
     <path d="m10 10 3.500 3.500" />
   </Icon>
 );
+
+export const CutIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="4.5" cy="12" r="1.75" />
+    <circle cx="11.5" cy="12" r="1.75" />
+    <path d="M5.5 10.500 11 2.500M10.500 10.500 5 2.500" />
+  </Icon>
+);
+
+export const CopyIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="5.500" y="5.500" width="8" height="8" rx="1" />
+    <path d="M3.500 10.500h-1v-8h8v1" />
+  </Icon>
+);
+
+export const PasteIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="3" y="3.500" width="10" height="10" rx="1" />
+    <path d="M6 2.500h4v2H6z" />
+  </Icon>
+);
+
+export const DownloadIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M8 2.500v7M5 7l3 3 3-3M3 13.500h10" />
+  </Icon>
+);

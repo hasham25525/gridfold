@@ -81,6 +81,7 @@ describe('number expressions', () => {
     expect(parseNumberExpression('!=3')).toEqual({ type: 'notEqual', filter: 3 });
     expect(parseNumberExpression('10..20')).toEqual({ type: 'inRange', filter: 10, filterTo: 20 });
     expect(parseNumberExpression('1,250')).toEqual({ type: 'equals', filter: 1250 });
+    expect(parseNumberExpression('1,000..2,500')).toEqual({ type: 'inRange', filter: 1000, filterTo: 2500 });
     expect(parseNumberExpression('abc')).toBeNull();
     expect(parseNumberExpression('')).toBeNull();
   });

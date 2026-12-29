@@ -10,6 +10,7 @@ import {
   type GridStore,
   type JoinOperator,
   type LocaleText,
+  type SetFilterValue,
 } from '@gridfold/core';
 import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react';
 import { cx, formatCount, useStoreVersion } from './context';
@@ -239,7 +240,75 @@ function ConditionFilter({ store, column, kind }: { store: GridStore; column: Co
 /* Set filter                                                          */
 /* ------------------------------------------------------------------ */
 
-const MAX_LISTED = 500;
+const VALUE_HEIGHT = 28;
+/** The height the stylesheet gives the list at most. */
+const LIST_HEIGHT = 232;
+/** Values drawn beyond each end of the view, so Tab always finds the next one. */
+const OVERSCAN_VALUES = 6;
+/** Values drawn on each side of the focused one, wherever the view is. */
+const FOCUS_NEIGHBOURS = 2;
+
+/** The values with their checkboxes. Only those in view are drawn, so thousands cost no more than a few. */
+function ValueList({
+  label,
+  values,
+  isOn,
+  onToggle,
+}: {
+  label: string;
+  values: SetFilterValue[];
+  isOn: (key: string) => boolean;
+  onToggle: (key: string) => void;
+}) {
+  const [scrollTop, setScrollTop] = useState(0);
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
+
+  // A search can leave the list shorter than where it was scrolled to.
+  const top = Math.min(scrollTop, Math.max(0, values.length * VALUE_HEIGHT - LIST_HEIGHT));
+  const start = Math.max(0, Math.floor(top / VALUE_HEIGHT) - OVERSCAN_VALUES);
+  const end = Math.min(values.length - 1, Math.ceil((top + LIST_HEIGHT) / VALUE_HEIGHT) + OVERSCAN_VALUES);
+  const drawn = new Set<number>();
+  for (let i = start; i <= end; i++) drawn.add(i);
+  // The focused value stays drawn when it scrolls out of view, so focus is not lost. So do the
+  // values next to it: the view follows a scroll a moment late, and Tab pressed faster than that
+  // would otherwise run off the end of what is drawn and leave the list.
+  const focused = focusedKey === null ? -1 : values.findIndex((v) => v.key === focusedKey);
+  if (focused !== -1) {
+    const last = Math.min(values.length - 1, focused + FOCUS_NEIGHBOURS);
+    for (let i = Math.max(0, focused - FOCUS_NEIGHBOURS); i <= last; i++) drawn.add(i);
+  }
+  // In order, so that Tab goes through them as they read.
+  const indexes = [...drawn].sort((a, b) => a - b);
+
+  return (
+    <div
+      className="gf-set-list"
+      role="group"
+      aria-label={label}
+      onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+      onBlur={() => setFocusedKey(null)}
+    >
+      <div className="gf-value-list" style={{ height: values.length * VALUE_HEIGHT }}>
+        {indexes.map((i) => {
+          const v = values[i]!;
+          return (
+            <label key={v.key} className="gf-check-row" style={{ top: i * VALUE_HEIGHT, height: VALUE_HEIGHT }}>
+              <input
+                type="checkbox"
+                className="gf-checkbox"
+                checked={isOn(v.key)}
+                onChange={() => onToggle(v.key)}
+                onFocus={() => setFocusedKey(v.key)}
+              />
+              <span className={cx('gf-check-label', v.key === '' && 'gf-muted')}>{v.label}</span>
+              {v.count > 0 && <span className="gf-count">{formatCount(v.count)}</span>}
+            </label>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 function SetFilter({ store, column }: { store: GridStore; column: Column }) {
   const text = store.getLocaleText();
@@ -258,7 +327,10 @@ function SetFilter({ store, column }: { store: GridStore; column: Column }) {
   const isOn = (key: string) => (selected ? selected.has(key) : true);
 
   const needle = search.trim().toLowerCase();
-  const visible = needle ? values.filter((v) => v.label.toLowerCase().includes(needle)) : values;
+  const visible = useMemo(
+    () => (needle ? values.filter((v) => v.label.toLowerCase().includes(needle)) : values),
+    [values, needle]
+  );
   const onCount = visible.reduce((n, v) => n + (isOn(v.key) ? 1 : 0), 0);
   const allOn = visible.length > 0 && onCount === visible.length;
   const someOn = onCount > 0 && !allOn;
@@ -289,8 +361,6 @@ function SetFilter({ store, column }: { store: GridStore; column: Column }) {
     }
   };
 
-  const listed = visible.slice(0, MAX_LISTED);
-
   return (
     <div className="gf-filter-panel gf-set-filter">
       <label className="gf-search">
@@ -313,20 +383,7 @@ function SetFilter({ store, column }: { store: GridStore; column: Column }) {
             <input ref={selectAllRef} type="checkbox" className="gf-checkbox" checked={allOn} onChange={toggleAll} />
             <span>{needle ? text.selectAllResults : text.selectAll}</span>
           </label>
-          <div className="gf-set-list" role="group" aria-label={column.headerName}>
-            {listed.map((v) => (
-              <label key={v.key} className="gf-check-row">
-                <input type="checkbox" className="gf-checkbox" checked={isOn(v.key)} onChange={() => toggle(v.key)} />
-                <span className={cx('gf-check-label', v.key === '' && 'gf-muted')}>{v.label}</span>
-                {v.count > 0 && <span className="gf-count">{formatCount(v.count)}</span>}
-              </label>
-            ))}
-            {visible.length > listed.length && (
-              <p className="gf-empty-note">
-                {formatText(text.moreValues, { count: formatCount(visible.length - listed.length) })}
-              </p>
-            )}
-          </div>
+          <ValueList label={column.headerName} values={visible} isOn={isOn} onToggle={toggle} />
         </>
       )}
       <div className="gf-filter-actions">

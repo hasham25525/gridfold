@@ -13,8 +13,9 @@ Everyone taking part is expected to follow the [code of conduct](CODE_OF_CONDUCT
 - **Suggest a feature.** Open an issue with the feature form before writing code, so the shape of it can
   be agreed first. The README lists what is planned under "Not built yet"; those are good places to start.
 - **Send a fix or a feature.** See "Sending a change" below.
-- **Improve the words.** The README, the comments on public options and the demo's text are all fair
-  game.
+- **Improve the words.** The README, the [documentation](#the-documentation), the comments on public
+  options and the demo's text are all fair game. Every page of the documentation ends with a link that
+  opens it for editing on GitHub.
 
 To report a security problem, do not open a public issue; see [SECURITY.md](SECURITY.md).
 
@@ -23,11 +24,9 @@ To report a security problem, do not open a public issue; see [SECURITY.md](SECU
 New here? Any of these is useful, and none needs you to know the whole code base. Open an issue to say
 you are taking one, so two people do not do the same work.
 
-- **Try the [live demo](https://hammad2914.github.io/gridfold/) and report what feels wrong.** No code
+- **Try the [live demo](https://hammad2914.github.io/gridfold/demo/) and report what feels wrong.** No code
   needed. The browser tests cover the basics in Chromium, Firefox and WebKit, but nobody has yet used it
   by hand on a phone, in Safari or with a screen reader, so those are especially welcome.
-- **Column width from the keyboard.** Autosize works, but setting an exact width needs a mouse. Start in
-  `packages/react/src/Header.tsx` and `ColumnMenu.tsx`.
 - **More browser tests.** `e2e/grid.spec.ts` covers the basics. Pasting, dragging a header to move or
   resize it, value-list filters and the other editors have none yet.
 
@@ -72,12 +71,33 @@ By sending a pull request you agree that your contribution is licensed under the
    what they do, because those comments are the reference documentation.
 3. **A look in the browser.** Run the demo and try the change with the mouse and with the keyboard, in
    the light and dark themes.
-4. **The README**, when the change adds or alters something a user of the grid would see, and a line in
-   [CHANGELOG.md](CHANGELOG.md) under "Unreleased".
+4. **The words.** When the change adds or alters something a user of the grid would see: the README, the
+   page of the [documentation](#the-documentation) it belongs on, and a line in
+   [CHANGELOG.md](CHANGELOG.md) under "Unreleased". A new option or method that is not yet on npm also
+   goes in `apps/demo/app/site/unreleased.ts`, which marks it "Next release" in the documentation.
+
+## The documentation
+
+The website in `apps/demo` is the documentation, with the demo at `/demo/`. `npm start` opens it.
+
+- **Guides** are Markdown files in `apps/demo/content`, one for each page. To add a page, add a file and
+  list it in `apps/demo/app/site/nav.ts`.
+- **The reference pages are not written by hand.** They are made from the one-line comments in
+  `packages/core/src/types.ts` and `packages/react/src/types.ts`, and the plain `/* group */` comments
+  there are their headings. To change what the reference says, change the comment.
+- **Live examples** are real components in `apps/demo/app/examples`. A page shows one with
+  `{{example name}}`, and prints the same file as its code, so the code a reader copies is the code that
+  runs. Lines marked `// docs-only` are for the site and are left out of what is shown.
+- A page can also use `{{install}}`, `{{api GridApi}}`, `{{types RowNode}}`, `{{tokens}}`, `{{locale}}`
+  and `{{pages columns rows}}`; `apps/demo/app/site/docs.ts` says what each does.
+
+`npm test` reads every page and fails when a link or an anchor leads nowhere, when a guide calls a method
+or passes a prop that does not exist, or when a public option has no comment. Write as the pages do:
+short sentences, plain words, and code that runs as shown.
 
 ## Browser tests
 
-The tests in `e2e` use the built demo in Chromium, Firefox and WebKit, the engine of Safari. They run on
+The tests in `e2e` use the built site in Chromium, Firefox and WebKit, the engine of Safari. They run on
 every pull request, so running them yourself is optional:
 
 ```sh
@@ -87,7 +107,8 @@ npm run test:browser        # add -- --project=chromium for one browser, or -- -
 ```
 
 Find things the way a person or a screen reader would, by role and name. `e2e/demo-page.ts` has the
-common ones.
+common ones. `e2e/grid.spec.ts` tests the grid through the demo, and `e2e/docs.spec.ts` tests the
+documentation: its pages, search, menu and theme switch.
 
 ## How the code is laid out
 
@@ -130,7 +151,8 @@ not.
 Both packages always carry the same version.
 
 1. `npm run version:set -- 0.2.0` writes the version into both packages, the demo and the root.
-2. Move the "Unreleased" entries of `CHANGELOG.md` under a heading for the new version.
+2. Move the "Unreleased" entries of `CHANGELOG.md` under a heading for the new version, and empty the
+   list in `apps/demo/app/site/unreleased.ts`, so the documentation stops marking them "Next release".
 3. `npm install` (to refresh the lock file), then `npm run check` and `npm run pack:check`, which lists
    exactly what each package would publish.
 4. Commit, tag `v0.2.0`, push, and publish a GitHub release for the tag. The `Release` workflow then

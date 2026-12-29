@@ -1,0 +1,21 @@
+/* A plain class is enough: the grid's own values are declared with no specificity. */
+.brand-grid {
+  --gf-accent: #0f766e;
+  --gf-accent-soft: #ccfbf1;
+  --gf-radius: 0;
+  --gf-header-font-weight: 700;
+}
+
+/* Colours that depend on the theme get a value for each: once for "dark", */
+.brand-grid[data-gf-theme='dark'] {
+  --gf-accent: #5eead4;
+  --gf-accent-soft: #134e4a;
+}
+
+/* and once for "auto" on a system that is set to dark. */
+@media (prefers-color-scheme: dark) {
+  .brand-grid[data-gf-theme='auto'] {
+    --gf-accent: #5eead4;
+    --gf-accent-soft: #134e4a;
+  }
+}

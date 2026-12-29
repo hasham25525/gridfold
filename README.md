@@ -8,7 +8,9 @@
 An open-source data grid for React and Next.js. It is written in TypeScript, licensed under MIT, and has
 no runtime dependencies besides React.
 
-**[Try the live demo](https://hammad2914.github.io/gridfold/)** with 100,000 rows, in your browser.
+**[Read the documentation](https://hammad2914.github.io/gridfold/)**: a guide for each feature, with examples
+you can try in the page, and a reference of every option and method.
+**[Try the live demo](https://hammad2914.github.io/gridfold/demo/)** with 100,000 rows, in your browser.
 
 > **Status: 0.1, early.** The API may still change before 1.0.
 
@@ -36,14 +38,14 @@ export function People({ people }: { people: Person[] }) {
 
 | Area | Features |
 | --- | --- |
-| Rows | Row and column virtualization (the demo runs 100,000 rows), per-row heights, pagination |
+| Rows | Row and column virtualization (the demo runs 100,000 rows), per-row heights, pagination, rows pinned to the top or bottom, a total row |
 | Columns | Resize, drag to reorder, pin left or right, hide and show, column chooser, fit to content, flex widths, multi-level header groups, column types, column spanning |
 | Sorting | Click to sort, Shift-click for several columns, custom comparators |
 | Filtering | Text, number, date and value-list (set) filters, filter boxes under the headers, quick search across columns, external and custom filters |
 | Grouping | Group by any number of columns, group bar, aggregation (`sum`, `avg`, `min`, `max`, `count`, `first`, `last`, or your own function) |
 | Master/detail | An expandable row under any row, drawn by your own component, which can hold another grid |
 | Editing | Text, number, date, select, checkbox and multi-line editors, your own editor components, value parsers and setters, undo and redo, a read-only mode for controlled data |
-| Selection | Row selection with checkboxes and select-all, spreadsheet-style cell ranges, copy and paste, a status bar with the sum, average, min and max of the selected cells |
+| Selection | Row selection with checkboxes and select-all, spreadsheet-style cell ranges, copy and paste, a fill handle that carries on series, a right-click menu, a status bar with the sum, average, min and max of the selected cells |
 | Keyboard | Arrow keys, Home/End, Page Up/Down, Tab, Enter, F2, Space, Delete, Alt+↓/↑, Ctrl+A/C/X/V/Z/Y. Column menus, filters, moving a column and opening a detail row all work without a mouse |
 | Export | CSV |
 | Look | Light, dark and system themes, three densities, every colour and size a CSS custom property |
@@ -56,7 +58,7 @@ export function People({ people }: { people: Person[] }) {
 | --- | --- |
 | [`@gridfold/react`](packages/react) | The `<DataGrid>` component and its stylesheet. This is the one to install. |
 | [`@gridfold/core`](packages/core) | The engine underneath: columns, sorting, filtering, grouping, selection, editing and export, with no DOM and no framework. Use it to build a grid for another UI library. |
-| [`apps/demo`](apps/demo) | A Next.js app that shows the grid with 100,000 rows of made-up people. |
+| [`apps/demo`](apps/demo) | The website, a Next.js app: the documentation with its live examples, and a demo of the grid with 100,000 rows of made-up people. |
 
 ## Install
 
@@ -179,7 +181,10 @@ function Rating({ value, onValueChange, stopEditing }: CellEditorProps<Person, n
 | `rowSelection` | `'single'`, `'multiple'`, or `{ mode, checkboxes, headerCheckbox, selectAll, enableClickSelection }` |
 | `isRowSelectable` | Which rows can be selected |
 | `cellSelection` | Turns on cell ranges, copy and paste |
-| `fillHandle` | With `cellSelection`, adds a handle to the corner of the selected range. Drag it to copy the values over other cells |
+| `fillHandle` | With `cellSelection`, adds a handle to the corner of the selected range. Drag it to copy the values over other cells. Two or more numbers or dates in even steps carry on (1, 2, 3…); hold Ctrl as you let go to copy them instead |
+| `contextMenu` | Opens a menu on a right-click on a cell: cut, copy, paste and CSV export |
+| `pinnedTopRows`, `pinnedBottomRows` | Rows that stay in place while the others scroll. They are only shown: not sorted, filtered, selected, edited or exported |
+| `totalRow` | Adds a row at the bottom that stays in place, with the total of every column that has an `aggFunc`, over the rows that pass the filters. In callbacks it has `node.kind === 'total'` and no `data` |
 | `sortingOrder`, `suppressMultiSort` | Sorting behaviour |
 | `quickFilterText`, `isExternalFilterPresent`, `doesExternalFilterPass` | Filtering from outside the grid |
 | `groupDefaultExpanded`, `showGroupedColumns`, `showGroupBar` | Grouping behaviour |
@@ -264,9 +269,10 @@ reach them.
 | Space | Select the row, or tick a checkbox cell |
 | Delete | Clear the selected cells that are editable |
 | Ctrl+A, Ctrl+C, Ctrl+X, Ctrl+V | Select all, copy, cut, paste |
-| Ctrl+D | With `fillHandle`, copy the top row of the selected range into the rows below it |
+| Ctrl+D, Ctrl+R | With `fillHandle`, fill the selected range down from its top row, or right from its first column. With Shift, up from its last row or left from its last column |
+| Shift+F10, or the menu key | With `contextMenu`, open the menu of the cell |
 | Ctrl+Z, Ctrl+Y | Undo, redo |
-| In a header: ←, → | Move between headers. Enter sorts, Alt+↓ opens the column menu (sort, filter, pin, move left or right, autosize, group, hide), ↓ goes to the rows |
+| In a header: ←, → | Move between headers. Enter sorts, Alt+↓ opens the column menu (sort, filter, pin, move left or right, set an exact width, autosize, group, hide), ↓ goes to the rows |
 | In a menu: ↑, ↓, Home, End | Move between items. Enter chooses, Escape closes and returns to the header |
 
 The grid uses the ARIA `grid` roles, keeps one tab stop for the cells and one for the headers, and shows a
@@ -289,15 +295,12 @@ GridFold is its own code base and is **not a drop-in replacement**. The differen
 
 These are planned and open for contribution:
 
-- Row spanning, pinned (frozen) rows and a grand-total row
+- Row spanning
 - A server-side row model and infinite loading, for data that does not fit in the browser
 - Tree data and pivoting
-- Excel export and a right-click menu
-- Continuing a series (1, 2, 3 or dates) with the fill handle, which copies values today
-- Filling up or sideways, or repeating several rows, from the keyboard (Ctrl+D copies one row down)
-- Setting a column to an exact width from the keyboard (autosize works; dragging needs a mouse)
+- Excel export, and your own items in the right-click menu
+- Repeating several rows or carrying on a series from the keyboard (Ctrl+D copies one row down)
 - Right-to-left layout
-- A virtualized list inside the set filter (it lists the first 500 values today and searches the rest)
 - Scaling for grids taller than the browser's maximum element height (several hundred thousand rows at the default row height)
 
 ## Development
@@ -306,22 +309,22 @@ Node 20 or later.
 
 ```sh
 npm install
-npm start          # build everything and open the demo on http://localhost:3210
+npm start          # build everything and open the site on http://localhost:3210 (the demo is at /demo/)
 npm run build      # build @gridfold/core, then @gridfold/react
-npm test           # unit tests for the engine, server-render tests for the component
+npm test           # unit tests for the engine, server-render tests for the component, checks of the documentation
 npm run typecheck
-npm run demo       # the demo alone, once the packages are built
-npm run demo:build && npm run test:browser   # the demo in Chromium, Firefox and WebKit
+npm run demo       # the site alone, once the packages are built
+npm run demo:build && npm run test:browser   # the site in Chromium, Firefox and WebKit
 ```
 
-The demo uses the built packages. While working on one, run its watcher in a second terminal, for
-example `npm run dev -w @gridfold/react`, and the demo picks up each rebuild.
+The site uses the built packages. While working on one, run its watcher in a second terminal, for
+example `npm run dev -w @gridfold/react`, and the site picks up each rebuild.
 
 ```
 packages/core    the engine: GridStore and everything it computes
 packages/react   the component, its parts (Header, Body, filters, editors…) and styles.css
-apps/demo        the Next.js demo
-e2e              browser tests, which use the demo as a person would
+apps/demo        the website: the documentation (content/, app/examples/) and the demo (app/demo/)
+e2e              browser tests, which use the demo and the documentation as a person would
 ```
 
 ## Contributing

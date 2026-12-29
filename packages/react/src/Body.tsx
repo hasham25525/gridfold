@@ -119,6 +119,8 @@ interface CellProps {
   expanded: boolean;
   /** Master/detail button in this cell: 0 none, 1 a spacer to keep rows aligned, 2 the button. */
   toggle: 0 | 1 | 2;
+  /** This cell names the total row. */
+  totalLabel: boolean;
   cellVersion: number;
   renderVersion: number;
 }
@@ -200,6 +202,8 @@ const Cell = memo(function Cell(props: CellProps): ReactElement {
 
   const renderValue = (): ReactNode => {
     // A group row has no data object, so it shows its key or aggregate as plain text.
+    if (props.totalLabel) return text.total;
+    if (node.kind === 'total') return store.formatValue(resolved, node, value);
     if (node.kind === 'group') return value === undefined ? null : store.formatValue(resolved, node, value);
     const formatted = store.formatValue(resolved, node, value);
     const Renderer = def.cellRenderer as ComponentType<CellRendererProps> | undefined;
@@ -257,7 +261,7 @@ const Cell = memo(function Cell(props: CellProps): ReactElement {
   } else {
     content = (
       <>
-        {column.isAutoGroup && <span className="gf-indent" style={{ width: (node.level + 1) * INDENT }} />}
+        {column.isAutoGroup && node.kind === 'data' && <span className="gf-indent" style={{ width: (node.level + 1) * INDENT }} />}
         {props.toggle === 2 && (
           <button
             type="button"
@@ -300,6 +304,7 @@ const Cell = memo(function Cell(props: CellProps): ReactElement {
 interface RowProps {
   store: GridStore;
   node: RowNode;
+  /** Place among the rows that scroll; -1 for a row that stays in place. */
   rowIndex: number;
   ariaRowIndex: number;
   top: number;
@@ -361,7 +366,8 @@ const Row = memo(function Row(props: RowProps): ReactElement {
   let className = cx(
     'gf-row',
     node.kind === 'group' ? 'gf-row-group' : rowIndex % 2 === 1 && 'gf-row-odd',
-    props.selectState === 2 && 'gf-row-selected'
+    props.selectState === 2 && 'gf-row-selected',
+    node.kind === 'total' && 'gf-row-total'
   );
   if (options.getRowClass) {
     const extra = options.getRowClass(rowParams);
@@ -375,6 +381,11 @@ const Row = memo(function Row(props: RowProps): ReactElement {
   const rowStyle = options.getRowStyle?.(rowParams);
   const segments = parseSignature(props.rangeSig);
   const fillSegments = parseSignature(props.fillSig);
+  // The first column without a total of its own has room for the name of the row.
+  const totalColId =
+    node.kind === 'total'
+      ? displayed.all.find((c) => !c.isSelection && !(c.colId in node.aggData!))?.colId
+      : undefined;
 
   const renderSection = (columns: Column[], from: number, to: number): ReactNode[] => {
     const cells: ReactNode[] = [];
@@ -400,6 +411,7 @@ const Row = memo(function Row(props: RowProps): ReactElement {
           selectState={column.isSelection ? props.selectState : 0}
           expanded={column.isAutoGroup || toggle === 2 ? props.expanded : false}
           toggle={toggle}
+          totalLabel={totalColId === column.colId}
           cellVersion={props.cellVersion}
           renderVersion={props.renderVersion}
         />
@@ -443,7 +455,7 @@ const Row = memo(function Row(props: RowProps): ReactElement {
       aria-selected={props.selectable ? props.selectState === 2 : undefined}
       aria-expanded={node.kind === 'group' || props.master ? props.expanded : undefined}
       aria-level={node.level > 0 || node.kind === 'group' ? node.level + 1 : undefined}
-      data-row-index={rowIndex}
+      data-row-index={rowIndex === -1 ? undefined : rowIndex}
       data-row-id={node.id}
     >
       {displayed.left.length > 0 && (
@@ -464,6 +476,71 @@ const Row = memo(function Row(props: RowProps): ReactElement {
 });
 
 /* ------------------------------------------------------------------ */
+/* Rows that stay in place                                             */
+/* ------------------------------------------------------------------ */
+
+/** The rows kept under the header or at the bottom. They are drawn as other rows are, but only to be read. */
+export function PinnedRows({
+  store,
+  side,
+  range,
+  offset,
+  firstAriaRowIndex,
+  hasColSpan,
+}: {
+  store: GridStore;
+  side: 'top' | 'bottom';
+  range: RenderRange;
+  /** How far from the edge the rows stay, to clear the header. */
+  offset: number;
+  firstAriaRowIndex: number;
+  hasColSpan: boolean;
+}): ReactElement | null {
+  const rows = store.getPinnedRows(side);
+  if (rows.length === 0) return null;
+  const layout = store.getPinnedLayout(side);
+  return (
+    <div
+      className={`gf-pinned-rows gf-pinned-rows-${side}`}
+      role="rowgroup"
+      style={{ height: layout.totalHeight, [side]: offset }}
+    >
+      {rows.map((node, i) => (
+        <Row
+          key={node.id}
+          store={store}
+          node={node}
+          rowIndex={-1}
+          ariaRowIndex={firstAriaRowIndex + i}
+          top={layout.top(i)}
+          height={layout.height(i)}
+          displayed={store.getDisplayedColumns()}
+          resolved={store.getResolved()}
+          colStart={range.colStart}
+          colEnd={range.colEnd}
+          selectState={0}
+          expanded={false}
+          master={false}
+          focusedColId={null}
+          editingColId={null}
+          editKey={null}
+          rangeSig=""
+          fillSig=""
+          fillHandleColId={null}
+          toggleColId={null}
+          viewportWidth={0}
+          hasColSpan={hasColSpan}
+          selectable={false}
+          detailRenderer={undefined}
+          cellVersion={store.getCellVersion()}
+          renderVersion={store.getRenderVersion()}
+        />
+      ))}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* Body                                                                */
 /* ------------------------------------------------------------------ */
 
@@ -472,9 +549,12 @@ interface BodyProps {
   range: RenderRange;
   viewportRef: RefObject<HTMLDivElement | null>;
   viewportWidth: number;
-  headerHeight: number;
-  /** Rows the header takes, so `aria-rowindex` counts from the top of the grid. */
-  headerRowCount: number;
+  /** Height of the header and the pinned rows under it, which cover the top of the view. */
+  topInset: number;
+  /** Height of the pinned rows that cover the bottom of the view. */
+  bottomInset: number;
+  /** Rows above the body, so `aria-rowindex` counts from the top of the grid. */
+  rowsAbove: number;
   hasColSpan: boolean;
   detailRenderer: ComponentType<DetailRendererProps> | undefined;
   requestCellFocus: () => void;
@@ -575,7 +655,7 @@ export function Body(props: BodyProps): ReactElement {
   const startDrag = (
     event: ReactMouseEvent,
     onCell: (cell: CellPosition) => void,
-    onEnd?: (released: boolean) => void
+    onEnd?: (released: boolean, event: MouseEvent) => void
   ): (() => void) | undefined => {
     const viewport = viewportRef.current;
     if (!viewport) return;
@@ -601,7 +681,7 @@ export function Body(props: BodyProps): ReactElement {
       const speed = 1.1 * elapsed;
       // The part of the viewport that shows cells, without its scrollbars.
       const right = rect.left + viewport.clientLeft + viewport.clientWidth;
-      const bottom = rect.top + viewport.clientTop + viewport.clientHeight;
+      const bottom = rect.top + viewport.clientTop + viewport.clientHeight - props.bottomInset;
       const centerLeft = rect.left + d.leftWidth;
       const centerRight = right - d.rightWidth;
       if (origin.x < centerLeft) inCenter ||= x >= centerLeft + edge;
@@ -615,7 +695,7 @@ export function Body(props: BodyProps): ReactElement {
       const goneRight = x - origin.x > edge || (x >= window.innerWidth - 1 && x > origin.x);
       let dx = 0;
       let dy = 0;
-      if (goneUp && y < rect.top + props.headerHeight + edge) dy = -speed;
+      if (goneUp && y < rect.top + props.topInset + edge) dy = -speed;
       else if (goneDown && y > bottom - edge) dy = speed;
       if (inCenter && goneLeft && x < centerLeft + edge) dx = -speed;
       else if (inCenter && goneRight && x > centerRight - edge) dx = speed;
@@ -627,7 +707,7 @@ export function Body(props: BodyProps): ReactElement {
       const px = scrolledX
         ? Math.min(Math.max(x, centerLeft + 2), centerRight - 2)
         : Math.min(Math.max(x, rect.left + 2), right - 2);
-      const py = Math.min(Math.max(y, rect.top + props.headerHeight + 2), bottom - 2);
+      const py = Math.min(Math.max(y, rect.top + props.topInset + 2), bottom - 2);
       const cell = cellAt(document.elementFromPoint(px, py));
       if (cell) onCell(cell);
     };
@@ -636,7 +716,7 @@ export function Body(props: BodyProps): ReactElement {
       // The button was let go where the page could not see it, in another window for example.
       if ((e.buttons & 1) === 0) {
         stop();
-        onEnd?.(false);
+        onEnd?.(false, e);
         return;
       }
       x = e.clientX;
@@ -649,9 +729,9 @@ export function Body(props: BodyProps): ReactElement {
       document.removeEventListener('mousemove', onMove);
       document.removeEventListener('mouseup', onUp);
     };
-    const onUp = () => {
+    const onUp = (e: MouseEvent) => {
       stop();
-      onEnd?.(true);
+      onEnd?.(true, e);
     };
     document.addEventListener('mousemove', onMove);
     document.addEventListener('mouseup', onUp);
@@ -682,10 +762,12 @@ export function Body(props: BodyProps): ReactElement {
         // Coming back and letting go over the cell the drag began in is not a click on that cell.
         skipClick.current = true;
       },
-      (released) => {
+      (released, e) => {
         finish();
         if (!released) allowClicks();
-        else if (target) store.fillRangeTo(target.rowIndex, target.colId);
+        else if (target) {
+          store.fillRangeTo(target.rowIndex, target.colId, { series: !e.ctrlKey && !e.metaKey });
+        }
         props.requestCellFocus();
       }
     );
@@ -815,7 +897,7 @@ export function Body(props: BodyProps): ReactElement {
             store={store}
             node={node}
             rowIndex={index}
-            ariaRowIndex={props.headerRowCount + index + 1}
+            ariaRowIndex={props.rowsAbove + index + 1}
             top={layout.top(index)}
             height={layout.height(index)}
             displayed={displayed}

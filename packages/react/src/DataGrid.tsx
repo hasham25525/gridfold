@@ -1,6 +1,7 @@
 import {
   formatText,
   GridStore,
+  rangeBounds,
   type DisplayedColumns,
   type GridApi,
   type GridOptions,
@@ -21,11 +22,14 @@ import {
   type FocusEvent,
   type ForwardedRef,
   type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type ReactElement,
   type Ref,
   type UIEvent,
 } from 'react';
-import { Body, type RenderRange } from './Body';
+import { Body, PinnedRows, type RenderRange } from './Body';
+import { CellMenu } from './CellMenu';
+import { writeClipboard } from './clipboard';
 import { ColumnMenu } from './ColumnMenu';
 import {
   cx,
@@ -70,7 +74,8 @@ interface ViewState {
   size: { width: number; height: number };
   layout: RowLayout;
   displayed: DisplayedColumns;
-  headerTotal: number;
+  /** Height of what stays in place while the rows scroll: the header and the pinned rows. */
+  fixedHeight: number;
   rowHeight: number;
   autoHeight: boolean;
   hasColSpan: boolean;
@@ -90,7 +95,7 @@ function computeRange(
     if (view.autoHeight) {
       rowEnd = layout.count - 1;
     } else {
-      const bodyHeight = Math.max(0, size.height - view.headerTotal);
+      const bodyHeight = Math.max(0, size.height - view.fixedHeight);
       rowStart = Math.max(0, layout.indexAt(top) - OVERSCAN_ROWS);
       rowEnd = Math.min(layout.count - 1, layout.indexAt(top + bodyHeight) + OVERSCAN_ROWS);
     }
@@ -122,27 +127,6 @@ function isTextEntry(target: Element): boolean {
   if (target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true;
   if (target instanceof HTMLInputElement) return target.type !== 'checkbox' && target.type !== 'radio';
   return (target as HTMLElement).isContentEditable;
-}
-
-function writeClipboard(text: string): void {
-  const legacy = () => {
-    const area = document.createElement('textarea');
-    const active = document.activeElement as HTMLElement | null;
-    area.value = text;
-    area.setAttribute('aria-hidden', 'true');
-    area.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
-    document.body.appendChild(area);
-    area.select();
-    try {
-      document.execCommand('copy');
-    } catch {
-      // Nothing more can be done without clipboard access.
-    }
-    area.remove();
-    active?.focus({ preventScroll: true });
-  };
-  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).catch(legacy);
-  else legacy();
 }
 
 function DataGridInner<TData>(props: DataGridProps<TData>, ref: ForwardedRef<GridApi<TData>>): ReactElement {
@@ -227,8 +211,14 @@ function DataGridInner<TData>(props: DataGridProps<TData>, ref: ForwardedRef<Gri
     total: groups.depth * groupHeight + headerHeight + floatingHeight,
   };
 
+  const topHeight = store.getPinnedLayout('top').totalHeight;
+  const bottomHeight = store.getPinnedLayout('bottom').totalHeight;
+  const pinnedTopCount = store.getPinnedRows('top').length;
+  const pinnedCount = pinnedTopCount + store.getPinnedRows('bottom').length;
+  const fixedHeight = metrics.total + topHeight + bottomHeight;
+
   const viewSize = size ?? UNMEASURED;
-  const view = { size: viewSize, layout, displayed, headerTotal: metrics.total, autoHeight, hasColSpan };
+  const view = { size: viewSize, layout, displayed, fixedHeight, autoHeight, hasColSpan };
   // The scroll position is read from the element itself, so the range can never lag behind it.
   const scroller = viewportRef.current;
   const range = computeRange(scroller ? scroller.scrollTop : 0, scroller ? scroller.scrollLeft : 0, view);
@@ -285,7 +275,7 @@ function DataGridInner<TData>(props: DataGridProps<TData>, ref: ForwardedRef<Gri
         if (!el || index < 0 || index >= rows.count) return;
         const top = rows.top(index);
         const bottom = top + rows.height(index);
-        const bodyHeight = el.clientHeight - latest.current.headerTotal;
+        const bodyHeight = el.clientHeight - latest.current.fixedHeight;
         if (top < el.scrollTop) el.scrollTop = top;
         else if (bottom > el.scrollTop + bodyHeight) el.scrollTop = bottom - bodyHeight;
       },
@@ -368,7 +358,7 @@ function DataGridInner<TData>(props: DataGridProps<TData>, ref: ForwardedRef<Gri
     if (NAVIGATION_KEYS.has(key)) {
       if (event.altKey) return;
       const el = event.currentTarget;
-      const pageRows = Math.max(1, Math.floor((el.clientHeight - latest.current.headerTotal) / latest.current.rowHeight) - 1);
+      const pageRows = Math.max(1, Math.floor((el.clientHeight - latest.current.fixedHeight) / latest.current.rowHeight) - 1);
       if (store.navigate(key as NavigationKey, { extend: event.shiftKey, toEdge: mod, pageRows })) {
         event.preventDefault();
         requestCellFocus();
@@ -436,7 +426,18 @@ function DataGridInner<TData>(props: DataGridProps<TData>, ref: ForwardedRef<Gri
       } else if (letter === 'd') {
         if (!store.getOption('fillHandle') || !store.getOption('cellSelection')) return;
         event.preventDefault();
-        store.fillDown();
+        store.fillSelection(event.shiftKey ? 'up' : 'down');
+      } else if (letter === 'r') {
+        if (!store.getOption('fillHandle') || !store.getOption('cellSelection')) return;
+        // With one column selected there is nothing to fill, and the keys reload the page as ever.
+        const columns = store.getDisplayedColumns();
+        const wide = store.getCellRanges().some((range) => {
+          const bounds = rangeBounds(range, columns);
+          return !!bounds && bounds.right > bounds.left;
+        });
+        if (!wide) return;
+        event.preventDefault();
+        store.fillSelection(event.shiftKey ? 'left' : 'right');
       } else if (letter === 'z') {
         event.preventDefault();
         if (event.shiftKey) store.redo();
@@ -462,6 +463,34 @@ function DataGridInner<TData>(props: DataGridProps<TData>, ref: ForwardedRef<Gri
     if (pasted === '') return;
     event.preventDefault();
     store.pasteText(pasted);
+  };
+
+  const onContextMenu = (event: ReactMouseEvent<HTMLDivElement>) => {
+    const target = event.target;
+    if (!store.getOption('contextMenu') || !ownsEvent(target)) return;
+    // Text boxes and links keep the browser's own menu, which knows more about them.
+    if (isTextEntry(target) || target.closest('a[href]')) return;
+    const cell = target.closest<HTMLElement>('.gf-body .gf-cell');
+    const rowIndex = Number(cell?.closest<HTMLElement>('.gf-row')?.dataset.rowIndex ?? NaN);
+    const colId = cell?.dataset.colId;
+    const column = colId === undefined ? undefined : store.getDisplayedColumns().byId.get(colId);
+    if (!cell || !column || Number.isNaN(rowIndex) || column.isSelection || column.def.suppressNavigable) return;
+    event.preventDefault();
+
+    // The menu acts on the selected cells. A cell outside them becomes the selection first.
+    const inside = store.getCellRanges().some((range) => {
+      const b = rangeBounds(range, store.getDisplayedColumns());
+      return !!b && rowIndex >= b.top && rowIndex <= b.bottom && column.index >= b.left && column.index <= b.right;
+    });
+    if (!inside || store.getEditingCell()) store.setFocusedCell(rowIndex, column.colId);
+    // From the keyboard there is no pointer to open at, so the menu hangs from the cell.
+    const byPointer = event.button === 2 || event.ctrlKey;
+    setPopover({
+      kind: 'cell',
+      colId: column.colId,
+      anchor: cell,
+      point: byPointer ? { x: event.clientX, y: event.clientY } : undefined,
+    });
   };
 
   const onFocus = (event: FocusEvent<HTMLDivElement>) => {
@@ -491,6 +520,10 @@ function DataGridInner<TData>(props: DataGridProps<TData>, ref: ForwardedRef<Gri
       (label ?? viewportRef.current)?.focus({ preventScroll: true });
     }, 0);
   }, []);
+  const closeCellMenu = useCallback(() => {
+    setPopover(null);
+    requestCellFocus();
+  }, [requestCellFocus]);
   const togglePopover = useCallback((request: PopoverRequest) => {
     setPopover((current) =>
       current && current.kind === request.kind && current.colId === request.colId ? null : request
@@ -515,6 +548,20 @@ function DataGridInner<TData>(props: DataGridProps<TData>, ref: ForwardedRef<Gri
   );
 
   const popoverColumn = popover ? store.getColumn(popover.colId) : null;
+  // Cut and paste are offered when some selected cell could be changed.
+  const canEditSelection = () => {
+    const at = store.getFocusedCell();
+    const node = at ? store.getDisplayedRowAt(at.rowIndex) : null;
+    if (at && node && store.isCellEditable(node, at.colId)) return true;
+    return store.getCellRanges().some((range) => {
+      const b = rangeBounds(range, displayed);
+      return !!b && displayed.all.slice(b.left, b.right + 1).some((c) => !!c.def.editable);
+    });
+  };
+  const popoverLabel = (request: PopoverRequest, column: string) =>
+    request.kind === 'cell'
+      ? text.cellMenu
+      : formatText(request.kind === 'menu' ? text.columnMenuFor : text.filterFor, { column });
   const popoverFilterKind = popoverColumn ? filterKindOf(popoverColumn.def) : null;
 
   /* ---------------- overlays ---------------- */
@@ -524,7 +571,7 @@ function DataGridInner<TData>(props: DataGridProps<TData>, ref: ForwardedRef<Gri
   let overlay: ReactElement | null = null;
   if (options.loading) {
     overlay = (
-      <div className="gf-overlay gf-overlay-loading" role="status" style={{ top: metrics.total }}>
+      <div className="gf-overlay gf-overlay-loading" role="status" style={{ top: metrics.total + topHeight, bottom: bottomHeight }}>
         {loadingOverlay ?? (
           <span className="gf-overlay-message">
             <span className="gf-spinner" aria-hidden="true" />
@@ -535,7 +582,7 @@ function DataGridInner<TData>(props: DataGridProps<TData>, ref: ForwardedRef<Gri
     );
   } else if (shownRows === 0) {
     overlay = (
-      <div className="gf-overlay" role="status" style={{ top: metrics.total }}>
+      <div className="gf-overlay" role="status" style={{ top: metrics.total + topHeight, bottom: bottomHeight }}>
         {noRowsOverlay ?? (
           <span className="gf-overlay-message">{totalRows === 0 ? text.noRows : text.noMatchingRows}</span>
         )}
@@ -570,7 +617,7 @@ function DataGridInner<TData>(props: DataGridProps<TData>, ref: ForwardedRef<Gri
             role="grid"
             aria-label={ariaLabel}
             aria-labelledby={ariaLabelledBy}
-            aria-rowcount={headerRowCount + shownRows}
+            aria-rowcount={headerRowCount + pinnedCount + shownRows}
             aria-colcount={displayed.all.length}
             aria-multiselectable={selection ? selection.mode === 'multiple' : undefined}
             aria-busy={options.loading ? true : undefined}
@@ -578,6 +625,7 @@ function DataGridInner<TData>(props: DataGridProps<TData>, ref: ForwardedRef<Gri
             onScroll={onScroll}
             onKeyDown={onKeyDown}
             onPaste={onPaste}
+            onContextMenu={onContextMenu}
             onFocus={onFocus}
           >
             <div
@@ -585,7 +633,7 @@ function DataGridInner<TData>(props: DataGridProps<TData>, ref: ForwardedRef<Gri
               style={
                 {
                   width: displayed.totalWidth,
-                  height: metrics.total + layout.totalHeight,
+                  height: fixedHeight + layout.totalHeight,
                   // Lets a group header keep its label in view, clear of the pinned columns.
                   '--gf-left-width': `${displayed.leftWidth}px`,
                 } as CSSProperties
@@ -602,16 +650,33 @@ function DataGridInner<TData>(props: DataGridProps<TData>, ref: ForwardedRef<Gri
                 onPopover={togglePopover}
                 requestCellFocus={requestCellFocus}
               />
+              <PinnedRows
+                store={store}
+                side="top"
+                range={range}
+                offset={metrics.total}
+                firstAriaRowIndex={headerRowCount + 1}
+                hasColSpan={hasColSpan}
+              />
               <Body
                 store={store}
                 range={range}
                 viewportRef={viewportRef}
                 viewportWidth={size ? size.width : 0}
-                headerHeight={metrics.total}
-                headerRowCount={headerRowCount}
+                topInset={metrics.total + topHeight}
+                bottomInset={bottomHeight}
+                rowsAbove={headerRowCount + pinnedTopCount}
                 hasColSpan={hasColSpan}
                 detailRenderer={detailRenderer as GridContextValue['detailRenderer']}
                 requestCellFocus={requestCellFocus}
+              />
+              <PinnedRows
+                store={store}
+                side="bottom"
+                range={range}
+                offset={0}
+                firstAriaRowIndex={headerRowCount + pinnedTopCount + shownRows + 1}
+                hasColSpan={hasColSpan}
               />
             </div>
           </div>
@@ -621,15 +686,16 @@ function DataGridInner<TData>(props: DataGridProps<TData>, ref: ForwardedRef<Gri
         {options.pagination && <Pagination store={store} />}
         {popover && popoverColumn && (
           <Popover
-            key={`${popover.kind}:${popover.colId}`}
+            key={`${popover.kind}:${popover.colId}:${popover.point ? `${popover.point.x},${popover.point.y}` : ''}`}
             anchor={popover.anchor}
+            point={popover.point}
             onClose={closePopover}
-            label={formatText(popover.kind === 'menu' ? text.columnMenuFor : text.filterFor, {
-              column: popoverColumn.headerName,
-            })}
-            className={popover.kind === 'menu' ? 'gf-popover-menu' : 'gf-popover-filter'}
+            label={popoverLabel(popover, popoverColumn.headerName)}
+            className={popover.kind === 'filter' ? 'gf-popover-filter' : 'gf-popover-menu'}
           >
-            {popover.kind === 'menu' ? (
+            {popover.kind === 'cell' ? (
+              <CellMenu store={store} editable={canEditSelection()} onClose={closeCellMenu} />
+            ) : popover.kind === 'menu' ? (
               <ColumnMenu
                 store={store}
                 column={popoverColumn}

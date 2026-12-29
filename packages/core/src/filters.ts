@@ -1,5 +1,6 @@
 import { isBlank, toDateKey, toKey, toNumber } from './utils';
 
+/** The tests a text filter can make. */
 export type TextFilterType =
   | 'contains'
   | 'notContains'
@@ -10,6 +11,7 @@ export type TextFilterType =
   | 'blank'
   | 'notBlank';
 
+/** The tests a number filter can make. */
 export type NumberFilterType =
   | 'equals'
   | 'notEqual'
@@ -21,21 +23,27 @@ export type NumberFilterType =
   | 'blank'
   | 'notBlank';
 
+/** The tests a date filter can make. */
 export type DateFilterType = 'equals' | 'notEqual' | 'before' | 'after' | 'inRange' | 'blank' | 'notBlank';
 
 export interface TextCondition {
+  /** The test to make. */
   type: TextFilterType;
+  /** The text to test against. Not needed for `blank` and `notBlank`. */
   filter?: string | null;
 }
 
 export interface NumberCondition {
+  /** The test to make. */
   type: NumberFilterType;
+  /** The number to test against, or the lower bound for `inRange`. */
   filter?: number | null;
   /** Upper bound, for `inRange`. */
   filterTo?: number | null;
 }
 
 export interface DateCondition {
+  /** The test to make. */
   type: DateFilterType;
   /** `yyyy-mm-dd` */
   dateFrom?: string | null;
@@ -43,37 +51,51 @@ export interface DateCondition {
   dateTo?: string | null;
 }
 
+/** How two conditions are joined. */
 export type JoinOperator = 'AND' | 'OR';
 
 export interface TextFilterModel {
+  /** Marks this as the model of a text filter. */
   filterType: 'text';
+  /** How the conditions are joined. Default `'AND'`. */
   operator?: JoinOperator;
+  /** The conditions to test. */
   conditions: TextCondition[];
 }
 
 export interface NumberFilterModel {
+  /** Marks this as the model of a number filter. */
   filterType: 'number';
+  /** How the conditions are joined. Default `'AND'`. */
   operator?: JoinOperator;
+  /** The conditions to test. */
   conditions: NumberCondition[];
 }
 
 export interface DateFilterModel {
+  /** Marks this as the model of a date filter. */
   filterType: 'date';
+  /** How the conditions are joined. Default `'AND'`. */
   operator?: JoinOperator;
+  /** The conditions to test. */
   conditions: DateCondition[];
 }
 
 export interface SetFilterModel {
+  /** Marks this as the model of a value-list filter. */
   filterType: 'set';
   /** Keys of the values to keep. The key of a blank value is ''. */
   values: string[];
 }
 
 export interface CustomFilterModel {
+  /** Marks this as the model of a filter of your own. */
   filterType: 'custom';
+  /** Whatever your filter needs. It is passed to `doesFilterPass`. */
   model: unknown;
 }
 
+/** What one column's filter is set to. */
 export type ColumnFilterModel =
   | TextFilterModel
   | NumberFilterModel
@@ -81,11 +103,15 @@ export type ColumnFilterModel =
   | SetFilterModel
   | CustomFilterModel;
 
+/** The filter of every filtered column, by column id. */
 export type FilterModel = Record<string, ColumnFilterModel>;
 
 export interface SetFilterValue {
+  /** The value as text. This is what a value-list filter model holds. */
   key: string;
+  /** The text shown in the list. */
   label: string;
+  /** The value itself. */
   value: unknown;
   /** Rows holding this value, among the rows the other filters let through. */
   count: number;
@@ -240,14 +266,14 @@ export function isFilterActive(model: ColumnFilterModel | null | undefined): boo
 
 /**
  * Reads what a user typed into a number filter box:
- * `120`, `>100`, `>=100`, `<5`, `<=5`, `!=3`, `=3`, `10..20`.
+ * `120`, `>100`, `>=100`, `<5`, `<=5`, `!=3`, `=3`, `10..20`. Commas between digits are ignored.
  */
 export function parseNumberExpression(text: string): NumberCondition | null {
-  const input = text.trim();
+  const input = text.replace(/,/g, '').trim();
   if (input === '') return null;
   const range = /^(-?\d*\.?\d+)\s*(?:\.\.|to)\s*(-?\d*\.?\d+)$/i.exec(input);
   if (range) return { type: 'inRange', filter: Number(range[1]), filterTo: Number(range[2]) };
-  const match = /^(>=|<=|!=|<>|>|<|=)?\s*(-?\d*\.?\d+(?:e[+-]?\d+)?)$/i.exec(input.replace(/,/g, ''));
+  const match = /^(>=|<=|!=|<>|>|<|=)?\s*(-?\d*\.?\d+(?:e[+-]?\d+)?)$/i.exec(input);
   if (!match) return null;
   const value = Number(match[2]);
   if (Number.isNaN(value)) return null;

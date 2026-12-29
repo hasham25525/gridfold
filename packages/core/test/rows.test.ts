@@ -132,6 +132,27 @@ describe('grouping', () => {
     expect(describeRows(store.getRows())).toEqual(['>', '>UK', '>Germany', '>Spain', '>USA']);
   });
 
+  it('orders groups by the comparator of the column they are grouped by', () => {
+    const order = ['UK', 'Spain', 'USA', 'Germany', null];
+    const store = makeStore({
+      columnDefs: [
+        {
+          field: 'country',
+          rowGroup: true,
+          // Reads the rows as well as the values: a group has no data of its own to give.
+          comparator: (_a, _b, nodeA, nodeB) =>
+            order.indexOf(nodeA.data!.country) - order.indexOf(nodeB.data!.country),
+        },
+      ],
+    });
+    for (const colId of ['country', GROUP_COLUMN_ID]) {
+      store.setSortModel([{ colId, sort: 'asc' }]);
+      expect(describeRows(store.getRows())).toEqual(['>UK', '>Spain', '>USA', '>Germany', '>']);
+      store.setSortModel([{ colId, sort: 'desc' }]);
+      expect(describeRows(store.getRows())).toEqual(['>', '>Germany', '>USA', '>Spain', '>UK']);
+    }
+  });
+
   it('reads grouping from the definitions and clears levels when grouping ends', () => {
     const store = makeStore({
       columnDefs: [{ field: 'country', rowGroup: true }, { field: 'stock', aggFunc: 'max' }],
@@ -223,6 +244,14 @@ describe('row data', () => {
     store.setSelectedIds([1, 2]);
     store.setOptions({ ...store.getOptions(), rowData: data.slice(1) });
     expect(store.getSelectedIds()).toEqual(['2']);
+  });
+
+  it('keeps one row when several are set in single selection', () => {
+    const store = makeStore({ rowSelection: 'single', isRowSelectable: (node) => node.data!.id !== 1 });
+    store.setSelectedIds([1, 2, 3]);
+    expect(store.getSelectedIds()).toEqual(['2']);
+    store.setSelectedIds([]);
+    expect(store.getSelectedIds()).toEqual([]);
   });
 
   it('applies add, update and remove transactions', () => {

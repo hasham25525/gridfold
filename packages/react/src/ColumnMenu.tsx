@@ -17,6 +17,8 @@ import {
   SearchIcon,
 } from './icons';
 
+type SubView = 'columns' | 'width';
+
 interface MenuItemProps {
   icon?: ReactNode;
   label: string;
@@ -25,12 +27,12 @@ interface MenuItemProps {
   checked?: boolean;
   /** Draws the item as in effect, without making it a choice: a filter that is on. */
   marked?: boolean;
-  /** Focus comes back to this item when the view it opened is closed. */
-  returnsFocus?: boolean;
+  /** The view this item opens. Focus comes back to the item when that view is closed. */
+  opens?: SubView;
   trailing?: ReactNode;
 }
 
-function MenuItem({ icon, label, onSelect, checked, marked, returnsFocus, trailing }: MenuItemProps) {
+export function MenuItem({ icon, label, onSelect, checked, marked, opens, trailing }: MenuItemProps) {
   return (
     <button
       type="button"
@@ -38,7 +40,7 @@ function MenuItem({ icon, label, onSelect, checked, marked, returnsFocus, traili
       aria-checked={checked}
       className={cx('gf-menu-item', (checked || marked) && 'gf-menu-item-checked')}
       tabIndex={-1}
-      data-returns-focus={returnsFocus ? '' : undefined}
+      data-opens={opens}
       onClick={onSelect}
     >
       <span className="gf-menu-icon">{icon}</span>
@@ -49,7 +51,7 @@ function MenuItem({ icon, label, onSelect, checked, marked, returnsFocus, traili
 }
 
 /** Moves focus between menu items with the arrow keys, Home and End. */
-function onMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+export function onMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
   const keys = ['ArrowDown', 'ArrowUp', 'Home', 'End'];
   if (!keys.includes(event.key)) return;
   const items = Array.from(
@@ -117,6 +119,61 @@ function ColumnChooser({ store, onBack }: { store: GridStore; onBack: () => void
   );
 }
 
+/** Sets an exact width: the keyboard's way of dragging the edge of a header. */
+function WidthForm({
+  store,
+  column,
+  onBack,
+  onDone,
+}: {
+  store: GridStore;
+  column: Column;
+  onBack: () => void;
+  onDone: () => void;
+}) {
+  const text = store.getLocaleText();
+  const [value, setValue] = useState(String(Math.round(column.width)));
+  const width = value.trim() === '' ? NaN : Number(value);
+  const valid = Number.isFinite(width) && width > 0;
+
+  return (
+    <form
+      className="gf-width-form"
+      // The grid brings a width outside the column's limits back into them, so the browser need not object.
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!valid) return;
+        store.setColumnWidth(column.colId, width);
+        onDone();
+      }}
+    >
+      <div className="gf-chooser-head">
+        <button type="button" className="gf-icon-button" aria-label={text.back} onClick={onBack}>
+          <ChevronLeftIcon />
+        </button>
+        <span className="gf-chooser-title">{text.setColumnWidth}</span>
+      </div>
+      <div className="gf-width-row">
+        <input
+          className="gf-input"
+          type="number"
+          autoFocus
+          aria-label={text.columnWidth}
+          min={column.minWidth}
+          max={column.def.maxWidth}
+          value={value}
+          onFocus={(e) => e.target.select()}
+          onChange={(e) => setValue(e.target.value)}
+        />
+        <button type="submit" className="gf-button" disabled={!valid}>
+          {text.apply}
+        </button>
+      </div>
+    </form>
+  );
+}
+
 /** The contents of a column's menu popover. */
 export function ColumnMenu({
   store,
@@ -131,28 +188,28 @@ export function ColumnMenu({
   onFilter?: () => void;
 }) {
   const text = store.getLocaleText();
-  const [view, setView] = useState<'menu' | 'columns'>('menu');
+  const [view, setView] = useState<'menu' | SubView>('menu');
   useStoreVersion(store);
 
-  // Coming back from the column chooser, focus returns to the menu; the popover itself only
-  // places focus when it opens.
+  // Coming back from another view, focus returns to the item that opened it; the popover itself
+  // only places focus when it opens.
   const menuRef = useRef<HTMLDivElement>(null);
-  const cameBack = useRef(false);
+  const cameFrom = useRef<SubView | null>(null);
   useEffect(() => {
-    if (view !== 'menu' || !cameBack.current) return;
-    cameBack.current = false;
-    menuRef.current?.querySelector<HTMLElement>('[data-returns-focus]')?.focus();
+    if (view !== 'menu' || !cameFrom.current) return;
+    menuRef.current?.querySelector<HTMLElement>(`[data-opens="${cameFrom.current}"]`)?.focus();
+    cameFrom.current = null;
   }, [view]);
 
-  if (view === 'columns') {
-    return (
-      <ColumnChooser
-        store={store}
-        onBack={() => {
-          cameBack.current = true;
-          setView('menu');
-        }}
-      />
+  if (view !== 'menu') {
+    const onBack = () => {
+      cameFrom.current = view;
+      setView('menu');
+    };
+    return view === 'columns' ? (
+      <ColumnChooser store={store} onBack={onBack} />
+    ) : (
+      <WidthForm store={store} column={column} onBack={onBack} onDone={onClose} />
     );
   }
 
@@ -236,7 +293,16 @@ export function ColumnMenu({
       <div className="gf-menu-separator" role="separator" />
 
       {def.resizable !== false && (
-        <MenuItem icon={<ResizeIcon />} label={text.autoSizeColumn} onSelect={run(() => store.autoSizeColumn(colId))} />
+        <>
+          <MenuItem
+            icon={<ResizeIcon />}
+            label={text.setColumnWidth}
+            opens="width"
+            trailing={<ChevronRightIcon />}
+            onSelect={() => setView('width')}
+          />
+          <MenuItem icon={<ResizeIcon />} label={text.autoSizeColumn} onSelect={run(() => store.autoSizeColumn(colId))} />
+        </>
       )}
       <MenuItem icon={<ResizeIcon />} label={text.autoSizeAllColumns} onSelect={run(() => store.autoSizeAllColumns())} />
       <div className="gf-menu-separator" role="separator" />
@@ -270,7 +336,7 @@ export function ColumnMenu({
       <MenuItem
         icon={<ColumnsIcon />}
         label={text.chooseColumns}
-        returnsFocus
+        opens="columns"
         trailing={<ChevronRightIcon />}
         onSelect={() => setView('columns')}
       />

@@ -1,4 +1,4 @@
-import type { AggFuncName, RowNode, SortItem } from './types';
+import type { AggFuncName, Comparator, RowNode, SortItem } from './types';
 import { GROUP_COLUMN_ID } from './types';
 import { defaultComparator, isBlank, toKey, toNumber } from './utils';
 
@@ -148,8 +148,13 @@ export function buildGroupTree<TData>(
 /**
  * Orders the groups at every level. A sort on the group column, or on the column a level is
  * grouped by, orders by key; a sort on an aggregated column orders by the aggregate.
+ * `comparatorFor` gives the comparator for the keys of a level, when its column has one.
  */
-export function sortGroups<TData>(tree: GroupTree<TData>, sortModel: SortItem[]): void {
+export function sortGroups<TData>(
+  tree: GroupTree<TData>,
+  sortModel: SortItem[],
+  comparatorFor?: (sortColId: string, groupColId: string) => Comparator<TData> | undefined
+): void {
   if (sortModel.length === 0) return;
 
   const compare = (a: RowNode<TData>, b: RowNode<TData>): number => {
@@ -157,7 +162,11 @@ export function sortGroups<TData>(tree: GroupTree<TData>, sortModel: SortItem[])
       const direction = item.sort === 'desc' ? -1 : 1;
       let result = 0;
       if (item.colId === GROUP_COLUMN_ID || item.colId === a.groupColId) {
-        result = defaultComparator(a.keyValue, b.keyValue);
+        const custom = comparatorFor?.(item.colId, a.groupColId!);
+        // A comparator may read the row's data, which a group has none of, so it gets the first row of each.
+        result = custom
+          ? custom(a.keyValue, b.keyValue, a.leafChildren![0]!, b.leafChildren![0]!, direction === -1)
+          : defaultComparator(a.keyValue, b.keyValue);
       } else if (a.aggData && b.aggData && item.colId in a.aggData) {
         result = defaultComparator(a.aggData[item.colId], b.aggData[item.colId]);
       }

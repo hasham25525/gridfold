@@ -1,6 +1,7 @@
 import {
   computeDisplayedColumns,
   computeHeaderGroups,
+  DEFAULT_MIN_WIDTH,
   makeColumn,
   reconcileColumnState,
   resolveColumnDefs,
@@ -15,9 +16,10 @@ import {
   type FilterModel,
   type SetFilterValue,
 } from './filters';
-import { aggFunctions, buildGroupTree, sortGroups, ungroup, type GroupTree } from './grouping';
+import { aggFunctions, buildGroupTree, sortGroups, ungroup, type AggColumn, type GroupTree } from './grouping';
 import { RowLayout } from './layout';
 import { defaultLocaleText, type LocaleText } from './locale';
+import { findSeries } from './series';
 import { sortNodes, type SortColumn } from './sorting';
 import { parseTsv, toCsv, toTsv } from './text';
 import type {
@@ -31,6 +33,7 @@ import type {
   CsvExportParams,
   DisplayedColumns,
   EditingCell,
+  FillDirection,
   GridApi,
   GridOptions,
   HeaderGroupRows,
@@ -530,10 +533,17 @@ export class GridStore<TData = any> implements GridApi<TData> {
       const patch = incoming.get(current.colId);
       if (!patch) return current;
       const column = resolved.byId.get(current.colId)!;
-      const merged = { ...current, ...patch, colId: current.colId };
+      const merged: ColumnState = {
+        colId: current.colId,
+        // A property that is missing or undefined keeps what the column has; null is a value of its own.
+        width: patch.width ?? current.width,
+        flex: patch.flex === undefined ? current.flex : patch.flex,
+        hide: patch.hide ?? current.hide,
+        pinned: patch.pinned === undefined ? current.pinned : patch.pinned,
+      };
       merged.width = clamp(
         merged.width,
-        column.def.minWidth ?? 0,
+        column.def.minWidth ?? DEFAULT_MIN_WIDTH,
         column.def.maxWidth ?? Number.MAX_SAFE_INTEGER
       );
       return merged;
@@ -577,7 +587,7 @@ export class GridStore<TData = any> implements GridApi<TData> {
     const resolved = this.getResolved().byId.get(colId);
     if (!resolved) return;
     const next = Math.round(
-      clamp(width, resolved.def.minWidth ?? 48, resolved.def.maxWidth ?? Number.MAX_SAFE_INTEGER)
+      clamp(width, resolved.def.minWidth ?? DEFAULT_MIN_WIDTH, resolved.def.maxWidth ?? Number.MAX_SAFE_INTEGER)
     );
     const current = this.state.columnState.find((s) => s.colId === colId);
     if (!current) return;
@@ -650,6 +660,7 @@ export class GridStore<TData = any> implements GridApi<TData> {
   /** The raw value of a cell. */
   valueOf(resolved: ResolvedColumn<TData>, node: RowNode<TData>): unknown {
     if (node.kind === 'detail' || resolved.isSelection) return undefined;
+    if (node.kind === 'total') return node.aggData?.[resolved.colId];
     if (node.kind === 'group') {
       if (resolved.isAutoGroup) return node.keyValue;
       if (node.aggData && resolved.colId in node.aggData) return node.aggData[resolved.colId];
@@ -666,6 +677,8 @@ export class GridStore<TData = any> implements GridApi<TData> {
   /** The text a cell shows. */
   formatValue(resolved: ResolvedColumn<TData>, node: RowNode<TData>, value: unknown): string {
     if (node.kind === 'detail') return '';
+    // Most columns have no total, and formatters expect a value.
+    if (node.kind === 'total' && value == null) return '';
     let column = resolved;
     if (node.kind === 'group' && resolved.isAutoGroup) {
       // The group column shows the key the way its source column would.
@@ -909,6 +922,30 @@ export class GridStore<TData = any> implements GridApi<TData> {
     return this.mSorted(this.getFilteredRows(), this.state.sortModel, this.getResolved(), this.refreshVersion);
   }
 
+  private aggColumns(resolved: ResolvedColumns<TData>): AggColumn<TData>[] {
+    return resolved.list
+      .filter((column) => column.def.aggFunc && !column.isAutoGroup)
+      .map((column) => {
+        const aggFunc = column.def.aggFunc!;
+        return {
+          colId: column.colId,
+          getValue: (node: RowNode<TData>) => this.valueOf(column, node),
+          aggregate:
+            typeof aggFunc === 'function'
+              ? (values: unknown[], node: RowNode<TData>) =>
+                  aggFunc({
+                    values,
+                    node,
+                    column: this.columnFor(column),
+                    colDef: column.def,
+                    api: this,
+                    context: this.options.context,
+                  })
+              : (values: unknown[]) => aggFunctions[aggFunc]?.(values),
+        };
+      });
+  }
+
   private mTree = memoLast(
     (
       sorted: RowNode<TData>[],
@@ -934,30 +971,13 @@ export class GridStore<TData = any> implements GridApi<TData> {
       }
       this.wasGrouped = true;
 
-      const aggColumns = resolved.list
-        .filter((column) => column.def.aggFunc && !column.isAutoGroup)
-        .map((column) => {
-          const aggFunc = column.def.aggFunc!;
-          return {
-            colId: column.colId,
-            getValue: (node: RowNode<TData>) => this.valueOf(column, node),
-            aggregate:
-              typeof aggFunc === 'function'
-                ? (values: unknown[], node: RowNode<TData>) =>
-                    aggFunc({
-                      values,
-                      node,
-                      column: this.columnFor(column),
-                      colDef: column.def,
-                      api: this,
-                      context: this.options.context,
-                    })
-                : (values: unknown[]) => aggFunctions[aggFunc]?.(values),
-          };
-        });
-
-      const tree = buildGroupTree(sorted, groupColumns, aggColumns);
-      sortGroups(tree, sortModel);
+      const tree = buildGroupTree(sorted, groupColumns, this.aggColumns(resolved));
+      sortGroups(
+        tree,
+        sortModel,
+        (sortColId, groupColId) =>
+          resolved.byId.get(sortColId)?.def.comparator ?? resolved.byId.get(groupColId)?.def.comparator
+      );
       return tree;
     }
   );
@@ -1086,6 +1106,73 @@ export class GridStore<TData = any> implements GridApi<TData> {
       !!this.options.getRowHeight,
       !!this.options.masterDetail && this.state.expandedDetails.size > 0
     );
+  }
+
+  private pinnedNodes(data: TData[] | null | undefined, side: 'top' | 'bottom'): RowNode<TData>[] {
+    return (data ?? []).map((item, i) => ({
+      id: `pinned-${side}:${i}`,
+      kind: 'data',
+      data: item,
+      sourceIndex: -1,
+      level: 0,
+      parent: null,
+      pinned: side,
+    }));
+  }
+
+  private mPinnedTop = memoLast((data: TData[] | null | undefined) => this.pinnedNodes(data, 'top'));
+  private mPinnedBottom = memoLast((data: TData[] | null | undefined) => this.pinnedNodes(data, 'bottom'));
+
+  private mTotal = memoLast(
+    (rows: RowNode<TData>[], resolved: ResolvedColumns<TData>, _cellVersion: number): RowNode<TData> => {
+      const total: RowNode<TData> = {
+        id: 'total',
+        kind: 'total',
+        data: undefined,
+        sourceIndex: -1,
+        level: 0,
+        parent: null,
+        pinned: 'bottom',
+        leafChildren: rows,
+        aggData: {},
+      };
+      for (const column of this.aggColumns(resolved)) {
+        total.aggData![column.colId] = column.aggregate(rows.map(column.getValue), total);
+      }
+      return total;
+    }
+  );
+
+  private mWithTotal = memoLast((pinned: RowNode<TData>[], total: RowNode<TData>) => [...pinned, total]);
+
+  getPinnedRows(side: 'top' | 'bottom'): RowNode<TData>[] {
+    if (side === 'top') return this.mPinnedTop(this.options.pinnedTopRows);
+    const pinned = this.mPinnedBottom(this.options.pinnedBottomRows);
+    const rows = this.options.totalRow ? this.getFilteredRows() : [];
+    // Without rows there is nothing to add up.
+    if (rows.length === 0) return pinned;
+    return this.mWithTotal(pinned, this.mTotal(rows, this.getResolved(), this.cellVersion));
+  }
+
+  private pinnedLayout(rows: RowNode<TData>[], rowHeight: number): RowLayout {
+    const getRowHeight = this.options.getRowHeight;
+    return RowLayout.variable(rows.length, (i) => {
+      const height = getRowHeight?.({ node: rows[i]!, data: rows[i]!.data });
+      return height != null && height > 0 ? height : rowHeight;
+    });
+  }
+
+  private mTopLayout = memoLast((rows: RowNode<TData>[], rowHeight: number, _heightVersion: number) =>
+    this.pinnedLayout(rows, rowHeight)
+  );
+  private mBottomLayout = memoLast((rows: RowNode<TData>[], rowHeight: number, _heightVersion: number) =>
+    this.pinnedLayout(rows, rowHeight)
+  );
+
+  /** Where the rows kept in place at an edge sit within that edge. */
+  getPinnedLayout(side: 'top' | 'bottom'): RowLayout {
+    const layout = side === 'top' ? this.mTopLayout : this.mBottomLayout;
+    return layout(this.getPinnedRows(side), this.options.rowHeight ?? DEFAULT_ROW_HEIGHT, this.heightVersion);
   }
 
   private mIndexById = memoLast((rows: RowNode<TData>[]): Map<RowId, number> => {
@@ -1278,8 +1365,33 @@ export class GridStore<TData = any> implements GridApi<TData> {
     this.commitFilter({});
   }
 
+  /** What the last list of set filter values was made from, and the list. */
+  private lastSetValues: { from: unknown[]; values: SetFilterValue[] } | null = null;
+
   /** The distinct values of a column, among the rows every other filter lets through. */
   getSetFilterValues(colId: string): SetFilterValue[] {
+    // Ticking a value changes this column's own filter, which its list does not depend on. Reading
+    // every row again for each tick would be slow, so the list is kept until something else changes.
+    const others = Object.entries(this.state.filterModel).filter(([id]) => id !== colId);
+    const from = [
+      colId,
+      this.leaves,
+      this.getResolved(),
+      this.state.quickFilter,
+      this.cellVersion,
+      this.refreshVersion,
+      this.getLocaleText().blanks,
+      this.options.doesExternalFilterPass,
+      !!this.options.isExternalFilterPresent?.(),
+      ...others.flat(),
+    ];
+    if (!this.lastSetValues || !sameList(from, this.lastSetValues.from)) {
+      this.lastSetValues = { from, values: this.readSetFilterValues(colId) };
+    }
+    return this.lastSetValues.values;
+  }
+
+  private readSetFilterValues(colId: string): SetFilterValue[] {
     const resolved = this.getResolved();
     const column = resolved.byId.get(colId);
     if (!column) return [];
@@ -1335,7 +1447,7 @@ export class GridStore<TData = any> implements GridApi<TData> {
   /* ================================================================ */
 
   private canSelect(node: RowNode<TData>): boolean {
-    if (node.kind !== 'data') return false;
+    if (node.kind !== 'data' || node.pinned) return false;
     const isRowSelectable = this.options.isRowSelectable;
     return isRowSelectable ? !!isRowSelectable(node) : true;
   }
@@ -1441,10 +1553,12 @@ export class GridStore<TData = any> implements GridApi<TData> {
   }
 
   setSelectedIds(ids: Iterable<RowId | number>): void {
+    const single = this.getSelectionSettings()?.mode === 'single';
     const next = new Set<RowId>();
     for (const id of ids) {
       const node = this.nodeById.get(String(id));
       if (node && this.canSelect(node)) next.add(node.id);
+      if (single && next.size === 1) break;
     }
     this.setSelection(next);
   }
@@ -2096,9 +2210,10 @@ export class GridStore<TData = any> implements GridApi<TData> {
 
   /**
    * Writes the values of `from` over `to`, repeating them. Before the source (above it, or to its
-   * left) they are laid backwards from its edge, so the pattern carries on without a break.
+   * left) they are laid backwards from its edge, so the pattern carries on without a break. With
+   * `series`, each column (or each row, when filling sideways) that holds a series carries it on.
    */
-  private fill(from: RangeBounds, to: RangeBounds): void {
+  private fill(from: RangeBounds, to: RangeBounds, series = false): void {
     const source = this.fillArea(from);
     const target = this.fillArea(to);
     const rowCount = source.nodes.length;
@@ -2112,12 +2227,22 @@ export class GridStore<TData = any> implements GridApi<TData> {
     const rowShift = to.top < from.top ? rowCount - (target.nodes.length % rowCount) : 0;
     const colShift = to.left < from.left ? colCount - (target.columns.length % colCount) : 0;
 
+    const sideways = to.left > from.right || to.right < from.left;
+    const lines = sideways ? values : source.columns.map((_, c) => values.map((row) => row[c]));
+    const carryOn = series ? lines.map(findSeries) : [];
+    /** Place in the series of the first target cell, counted from the first source cell. */
+    const start = sideways
+      ? to.left < from.left ? -target.columns.length : colCount
+      : to.top < from.top ? -target.nodes.length : rowCount;
+
     this.runChangeBatch(() => {
       target.nodes.forEach((node, r) => {
         target.columns.forEach((column, c) => {
           if (!this.isCellEditable(node, column.colId)) return;
           const sourceCol = (c + colShift) % colCount;
-          let value = values[(r + rowShift) % rowCount]![sourceCol];
+          const sourceRow = (r + rowShift) % rowCount;
+          const next = carryOn[sideways ? sourceRow : sourceCol];
+          let value = next ? next(start + (sideways ? c : r)) : values[sourceRow]![sourceCol];
           if (value != null && source.columns[sourceCol]!.colId !== column.colId) {
             value = this.convertForColumn(value, resolved.byId.get(column.colId)!, node);
           }
@@ -2140,14 +2265,14 @@ export class GridStore<TData = any> implements GridApi<TData> {
     return this.parseInput(into, node, value instanceof Date ? isoDay(value) : defaultFormat(value));
   }
 
-  fillRangeTo(rowIndex: number, colId: string): void {
+  fillRangeTo(rowIndex: number, colId: string, options: { series?: boolean } = {}): void {
     const displayed = this.getDisplayedColumns();
     const target = this.getFillRange(rowIndex, colId);
     const to = target ? rangeBounds(target, displayed) : null;
     const from = to ? rangeBounds(this.state.ranges[0]!, displayed) : null;
     if (!from || !to) return;
     this.batch(() => {
-      this.fill(from, to);
+      this.fill(from, to, options.series);
       this.commitFocus(this.state.focusedCell, [
         {
           startRow: Math.min(from.top, to.top),
@@ -2160,17 +2285,38 @@ export class GridStore<TData = any> implements GridApi<TData> {
   }
 
   fillDown(): void {
+    this.fillSelection('down');
+  }
+
+  fillSelection(direction: FillDirection): void {
     const displayed = this.getDisplayedColumns();
     const rows = this.getRows();
+    const holdsData = (index: number) => rows[index]?.kind === 'data';
+    const holdsValues = (index: number) => {
+      const column = displayed.all[index];
+      return !!column && !column.isSelection && !column.isAutoGroup;
+    };
     this.runChangeBatch(() => {
       for (const range of this.state.ranges) {
         const bounds = rangeBounds(range, displayed);
         if (!bounds) continue;
-        // The first row with data in it: a range may start on a group row.
-        let first = Math.max(0, bounds.top);
-        while (first < bounds.bottom && rows[first]?.kind !== 'data') first++;
-        if (first >= bounds.bottom) continue;
-        this.fill({ ...bounds, top: first, bottom: first }, { ...bounds, top: first + 1 });
+        // The edge to copy is the first row or column that holds values: a range may start on a group row.
+        let { top, bottom, left, right } = bounds;
+        top = Math.max(0, top);
+        bottom = Math.min(bottom, rows.length - 1);
+        if (direction === 'down') {
+          while (top < bottom && !holdsData(top)) top++;
+          if (top < bottom) this.fill({ top, bottom: top, left, right }, { top: top + 1, bottom, left, right });
+        } else if (direction === 'up') {
+          while (bottom > top && !holdsData(bottom)) bottom--;
+          if (top < bottom) this.fill({ top: bottom, bottom, left, right }, { top, bottom: bottom - 1, left, right });
+        } else if (direction === 'right') {
+          while (left < right && !holdsValues(left)) left++;
+          if (left < right) this.fill({ top, bottom, left, right: left }, { top, bottom, left: left + 1, right });
+        } else {
+          while (right > left && !holdsValues(right)) right--;
+          if (left < right) this.fill({ top, bottom, left: right, right }, { top, bottom, left, right: right - 1 });
+        }
       }
     });
   }
@@ -2199,7 +2345,7 @@ export class GridStore<TData = any> implements GridApi<TData> {
   /* ================================================================ */
 
   isCellEditable(node: RowNode<TData>, colId: string): boolean {
-    if (node.kind !== 'data') return false;
+    if (node.kind !== 'data' || node.pinned) return false;
     const resolved = this.getResolved().byId.get(colId);
     if (!resolved) return false;
     const editable = resolved.def.editable;
@@ -2303,7 +2449,7 @@ export class GridStore<TData = any> implements GridApi<TData> {
 
   setCellValue(node: RowNode<TData>, colId: string, newValue: unknown, source: ChangeSource = 'api'): boolean {
     const resolved = this.getResolved().byId.get(colId);
-    if (!resolved || node.kind !== 'data' || node.data == null) return false;
+    if (!resolved || node.kind !== 'data' || node.pinned || node.data == null) return false;
     const def = resolved.def;
     const oldValue = this.valueOf(resolved, node);
     if (valuesEqual(oldValue, newValue)) return false;
